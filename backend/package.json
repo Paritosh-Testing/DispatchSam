@@ -1,0 +1,18 @@
+{
+  "name": "dispatch-sam-backend",
+  "version": "1.0.0",
+  "description": "Backend for DispatchSam AI Receptionist",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node src/index.js",
+    "db:init": "node src/db/init.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "sqlite3": "^5.1.7",
+    "ws": "^8.17.0"
+  }
+}
