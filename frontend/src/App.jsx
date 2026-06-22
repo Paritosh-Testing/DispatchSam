@@ -16,7 +16,7 @@ import {
   Sparkles
 } from 'lucide-react';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
+const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 function App() {
   const [activeTab, setActiveTab] = useState('calls');
@@ -41,6 +41,7 @@ function App() {
   const [simCallerPhone, setSimCallerPhone] = useState('');
   const [simCallerAddress, setSimCallerAddress] = useState('');
   const [simCategory, setSimCategory] = useState('Standard');
+  const [simulationSessionId, setSimulationSessionId] = useState(null);
 
   const fetchData = async () => {
     setLoading(true);
@@ -91,70 +92,108 @@ function App() {
 
   useEffect(() => {
     fetchData();
-  }, []);
 
-  // Simulate AI responses
-  const handleStartSimulation = () => {
-    setIsSimulatingCall(true);
-    setSimStep(1);
-    setSimulationMessages([
-      { sender: 'sam', text: settings.welcome_greeting || 'Thank you for calling. This is Sam, how can I help you today?' }
-    ]);
-  };
+    // Set up real-time WebSocket connection
+    let ws;
+    let reconnectTimeout;
 
-  const handleEndSimulation = async () => {
-    setIsSimulatingCall(false);
-    
-    // Save simulation log to backend if we gathered some data
-    if (simulationMessages.length > 1) {
-      const fullTranscript = simulationMessages
-        .map(m => `${m.sender === 'sam' ? 'Sam' : 'Caller'}: ${m.text}`)
-        .join('\n');
+    const connectWebSocket = () => {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      ws = new WebSocket(wsUrl);
 
-      const isEmergency = simCategory === 'Emergency' || 
-        simulationMessages.some(m => m.text.toLowerCase().includes('emergency') || m.text.toLowerCase().includes('flood') || m.text.toLowerCase().includes('leak'));
-
-      const newLog = {
-        caller_name: simCallerName || 'Mock Caller',
-        callback_number: simCallerPhone || '+1 (555) 999-9999',
-        service_address: simCallerAddress || 'Mock Address',
-        category: isEmergency ? 'Emergency' : 'Standard',
-        transcript: fullTranscript,
-        summary: isEmergency 
-          ? `Emergency escalation log for ${simCallerName || 'Mock Caller'}. Flooding or urgent repair reported.`
-          : `Routine service inquiry. Scheduled appointment for routine repair.`,
-        status: isEmergency ? 'Escalated' : 'Completed',
-        booked_slot: isEmergency ? null : '2026-06-23 10:00 - 12:00'
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'CALL_LOG_UPDATE') {
+            console.log('Real-time call log update received:', data.callLog);
+            // Update call logs list dynamically
+            setCallLogs(prev => {
+              const exists = prev.some(log => log.id === data.callLog.id);
+              if (exists) {
+                return prev.map(log => log.id === data.callLog.id ? data.callLog : log);
+              }
+              return [data.callLog, ...prev];
+            });
+            // Also refresh other state variables in background
+            fetchData();
+          }
+        } catch (err) {
+          console.error('Error parsing WebSocket message:', err);
+        }
       };
 
-      try {
-        await fetch(`${API_BASE}/calls`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newLog)
-        });
-        
-        // If standard booking, create appointment too
-        if (!isEmergency) {
-          await fetch(`${API_BASE}/appointments`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              customer_name: newLog.caller_name,
-              phone_number: newLog.callback_number,
-              address: newLog.service_address,
-              slot: '2026-06-23 10:00 - 12:00',
-              details: 'AI simulated booking from testing widget.'
-            })
-          }).catch(() => null);
-        }
+      ws.onopen = () => {
+        console.log('Connected to real-time updates WebSocket');
+      };
 
-        fetchData();
-      } catch (err) {
-        console.error('Failed to write mock log:', err);
+      ws.onclose = () => {
+        console.log('Real-time updates WebSocket disconnected. Reconnecting...');
+        reconnectTimeout = setTimeout(connectWebSocket, 3000);
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+        ws.close();
+      };
+    };
+
+    connectWebSocket();
+
+    return () => {
+      if (ws) {
+        ws.onclose = null; // Prevent reconnect on intentional unmount
+        ws.close();
       }
-    }
+      if (reconnectTimeout) {
+        clearTimeout(reconnectTimeout);
+      }
+    };
+  }, []);
 
+  // Simulation State Handling
+  const handleStartSimulation = async () => {
+    setIsSimulatingCall(true);
+    setSimStep(1);
+    
+    // Generate a unique session ID
+    const sessionId = 'call-' + Math.random().toString(36).substring(2, 11);
+    setSimulationSessionId(sessionId);
+
+    setSimulationMessages([
+      { sender: 'sam', text: 'Connecting call...' }
+    ]);
+
+    try {
+      const res = await fetch(`${API_BASE}/calls/converse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, message: '__START__' })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSimulationMessages([
+          { sender: 'sam', text: data.reply }
+        ]);
+        if (data.session) {
+          setSimCategory(data.session.category || 'Unknown');
+        }
+      } else {
+        setSimulationMessages([
+          { sender: 'sam', text: settings.welcome_greeting || 'Thank you for calling. This is Sam, how can I help you today?' }
+        ]);
+      }
+    } catch (err) {
+      console.error('Error starting conversation:', err);
+      setSimulationMessages([
+        { sender: 'sam', text: settings.welcome_greeting || 'Thank you for calling. This is Sam, how can I help you today?' }
+      ]);
+    }
+  };
+
+  const handleEndSimulation = () => {
+    setIsSimulatingCall(false);
+    
     // Reset fields
     setSimulationMessages([]);
     setSimulationInput('');
@@ -163,9 +202,13 @@ function App() {
     setSimCallerAddress('');
     setSimCategory('Standard');
     setSimStep(0);
+    setSimulationSessionId(null);
+    
+    // Refresh dashboard to display newly created log/booking
+    fetchData();
   };
 
-  const handleSendSimMessage = (e) => {
+  const handleSendSimMessage = async (e) => {
     e.preventDefault();
     if (!simulationInput.trim()) return;
 
@@ -174,46 +217,35 @@ function App() {
     setSimulationMessages(updatedMsgs);
     setSimulationInput('');
 
-    // AI simulation rules/states
-    setTimeout(() => {
-      let responseText = '';
-      if (simStep === 1) {
-        responseText = `I would be happy to assist you. To get started, could you please tell me your full name?`;
-        setSimStep(2);
-      } else if (simStep === 2) {
-        setSimCallerName(userText);
-        responseText = `Thanks, ${userText}. Can you please provide a good callback phone number and your service address?`;
-        setSimStep(3);
-      } else if (simStep === 3) {
-        // Parse simple phone/address
-        const parts = userText.split(',');
-        setSimCallerPhone(parts[0] || '555-0199');
-        setSimCallerAddress(parts[1] || '742 Evergreen Terrace');
+    try {
+      const res = await fetch(`${API_BASE}/calls/converse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: simulationSessionId, message: userText })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSimulationMessages(prev => [...prev, { sender: 'sam', text: data.reply }]);
         
-        const testEmergency = simulationMessages.some(m => m.text.toLowerCase().includes('flood') || m.text.toLowerCase().includes('leak') || m.text.toLowerCase().includes('emergency'));
-        
-        if (testEmergency) {
-          setSimCategory('Emergency');
-          responseText = `I understand this is an urgent matter. Since this is an emergency, I am immediately escalating this to our on-call technician, Alice Smith. She will call you back at ${parts[0] || 'your number'} in under 10 minutes. Stay safe!`;
-          setSimStep(4);
-        } else {
-          setSimCategory('Standard');
-          responseText = `Thank you. I have found an available routine booking slot tomorrow, June 23rd, between 10:00 AM and 12:00 PM. Would that slot work for you, or would you prefer a afternoon slot?`;
-          setSimStep(4);
+        // Sync local stats with backend session
+        if (data.session) {
+          setSimCallerName(data.session.caller_name || '');
+          setSimCallerPhone(data.session.callback_number || '');
+          setSimCallerAddress(data.session.service_address || '');
+          setSimCategory(data.session.category || 'Standard');
+          if (data.session.state === 'CLOSE') {
+            setSimStep(5); // Concluded state
+          } else {
+            setSimStep(prev => prev + 1);
+          }
         }
-      } else if (simStep === 4) {
-        if (simCategory === 'Emergency') {
-          responseText = `Thank you for calling Apex Plumbing. Alice is already dispatched. I will end our call now. Goodbye!`;
-        } else {
-          responseText = `Excellent! I have successfully scheduled your appointment for June 23rd, 10:00 AM - 12:00 PM. A confirmation has been logged. Thank you for choosing Apex! Goodbye!`;
-        }
-        setSimStep(5);
       } else {
-        responseText = `The call has concluded. Please click "End Call" to save the log and refresh the dashboard.`;
+        setSimulationMessages(prev => [...prev, { sender: 'sam', text: 'Sorry, something went wrong on the server.' }]);
       }
-
-      setSimulationMessages(prev => [...prev, { sender: 'sam', text: responseText }]);
-    }, 1000);
+    } catch (err) {
+      console.error('Error sending message:', err);
+      setSimulationMessages(prev => [...prev, { sender: 'sam', text: 'Error communicating with the backend engine.' }]);
+    }
   };
 
   return (

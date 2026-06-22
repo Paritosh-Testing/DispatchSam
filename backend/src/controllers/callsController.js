@@ -140,3 +140,25 @@ exports.deleteCallLog = async (req, res) => {
     res.status(500).json({ success: false, error: 'Failed to delete call log' });
   }
 };
+
+const receptionistService = require('../services/receptionistService');
+
+exports.converseWithSam = async (req, res) => {
+  const { sessionId, message } = req.body;
+
+  if (!sessionId || message === undefined) {
+    return res.status(400).json({ success: false, error: 'sessionId and message are required' });
+  }
+
+  try {
+    const result = await receptionistService.processMessage(sessionId, message);
+    res.json({
+      success: true,
+      reply: result.reply,
+      session: result.session
+    });
+  } catch (err) {
+    console.error('Error during Sam conversation:', err);
+    res.status(500).json({ success: false, error: 'Conversation processing failed' });
+  }
+};

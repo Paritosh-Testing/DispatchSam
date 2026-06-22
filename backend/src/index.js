@@ -47,14 +47,26 @@ wss.on('connection', (ws) => {
 
   ws.send(JSON.stringify({ type: 'WELCOME', message: 'Connected to DispatchSam WebSocket' }));
 
-  ws.on('message', (message) => {
+  ws.on('message', async (message) => {
     try {
       const parsed = JSON.parse(message);
       console.log('Received WebSocket message:', parsed);
       
-      // Echo or custom events can go here, e.g., interactive test call session signaling
+      if (parsed.type === 'CONVERSE') {
+        const { sessionId, message: messageText } = parsed;
+        const receptionistService = require('./services/receptionistService');
+        const result = await receptionistService.processMessage(sessionId, messageText);
+        
+        ws.send(JSON.stringify({
+          type: 'SAM_REPLY',
+          sessionId,
+          reply: result.reply,
+          session: result.session
+        }));
+      }
     } catch (err) {
-      console.error('Error parsing WebSocket message:', err.message);
+      console.error('Error parsing/handling WebSocket message:', err.message);
+      ws.send(JSON.stringify({ type: 'ERROR', error: 'Failed to process message' }));
     }
   });
 
