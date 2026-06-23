@@ -1,129 +1,80 @@
-# DispatchSam — AI Voice Receptionist for Home Services
+# DispatchSam — AI Voice Receptionist
 
-DispatchSam is an automated, human-like AI voice receptionist ("Sam") tailored specifically for local home service businesses (Plumbing, HVAC, Electrical, etc.) to capture service needs, triage emergencies, and book appointments 24/7 with zero hold times.
+DispatchSam is a production-ready AI voice receptionist designed for local home service businesses (Plumbing, HVAC, Electrical). It ensures 24/7 coverage by capturing service needs, triaging emergencies, and booking appointments automatically with zero hold times.
 
-This repository serves as the core mono-repository containing the Node/Express backend database logic and the Vite/React/Tailwind CSS interactive web dashboard.
+## 🚀 Quick Start
 
----
-
-## 📂 Project Directory Structure
-
-```
-dispatch-sam/
-├── README.md               # This initial setup & overview guide
-├── backend/                # Node.js + Express backend
-│   ├── package.json        # Backend dependencies & script entrypoints
-│   ├── data/               # SQLite database output folder
-│   └── src/
-│       ├── index.js        # Express and WebSocket initialization
-│       ├── controllers/    # API business controllers
-│       ├── db/
-│       │   ├── connection.js # SQLite connection with Promisified helpers
-│       │   └── init.js     # Database tables migration & seed script
-│       └── routes/         # Express API routes
-└── frontend/               # React + Vite + Tailwind CSS frontend
-    ├── package.json        # Frontend dev tools & dependencies
-    ├── vite.config.js      # Vite configuration supporting Tailwind v4
-    └── src/
-        ├── index.css       # Tailwind CSS v4 main import
-        ├── App.jsx         # Live interactive owner dashboard and test call simulator
-        └── main.jsx        # React root mounter
-```
-
----
-
-## 🗄️ SQLite Database Schema
-
-The local SQLite database (`backend/data/dispatch-sam.sqlite`) is designed around 4 primary tables to track and organize the AI receptionist workflow:
-
-### 1. `settings`
-Tracks customizable configurations for the AI reception behavior.
-* `key` TEXT (PRIMARY KEY)
-* `value` TEXT (NOT NULL)
-* *Default seeds*: `business_name`, `welcome_greeting`, `fallback_greeting`.
-
-### 2. `technicians`
-Holds details of technicians, including their specialty and on-call status. Sam automatically escalates emergency situations to on-call technicians.
-* `id` INTEGER (PRIMARY KEY AUTOINCREMENT)
-* `name` TEXT (NOT NULL)
-* `phone` TEXT (NOT NULL)
-* `specialty` TEXT
-* `is_on_call` INTEGER (0 or 1)
-
-### 3. `appointments`
-Contains routined customer bookings generated automatically by Sam's scheduling decisions.
-* `id` INTEGER (PRIMARY KEY AUTOINCREMENT)
-* `customer_name` TEXT (NOT NULL)
-* `phone_number` TEXT (NOT NULL)
-* `address` TEXT
-* `slot` TEXT (NOT NULL) — E.g., `"2026-06-22 10:00 - 12:00"`
-* `details` TEXT
-* `created_at` DATETIME (DEFAULT CURRENT_TIMESTAMP)
-
-### 4. `call_logs`
-Stores historical calls, transcript excerpts, summaries, categorization, and the final dispatch/booking status.
-* `id` INTEGER (PRIMARY KEY AUTOINCREMENT)
-* `timestamp` DATETIME (DEFAULT CURRENT_TIMESTAMP)
-* `caller_name` TEXT
-* `callback_number` TEXT
-* `service_address` TEXT
-* `category` TEXT — `"Emergency"`, `"Standard"`, or `"Unknown"`
-* `transcript` TEXT — Full conversation log
-* `summary` TEXT — Extracted problem description
-* `status` TEXT — `"Completed"`, `"Escalated"`, `"Failed"`, or `"In-Progress"`
-* `booked_slot` TEXT (nullable) — The corresponding calendar booking slot, if scheduled.
-
----
-
-## 🚀 Getting Started
-
-Follow these steps to initialize the database and run the backend and frontend dev instances.
-
-### 1. Database Initialization
-
-From the `backend` directory, install packages and execute the seed migration:
-
+### 1. Start the Backend
+The backend serves the API, handles the AI state machine logic, and manages the SQLite database.
 ```bash
 cd backend
 npm install
-npm run db:init
+node src/index.js
 ```
+*   **Port:** 3001
+*   **Database:** Local SQLite (`backend/data/dispatch-sam.sqlite`) auto-initializes on first run.
 
-This will automatically create and seed `/backend/data/dispatch-sam.sqlite` with realistic test settings, on-call technicians, demo bookings, and historical call logs.
-
-### 2. Run the Express Backend
-
-Start the Node backend server (runs on port `3001`):
-
+### 2. Start the Frontend
+The dashboard provides a live view of call logs, bookings, and settings.
 ```bash
-npm start
-```
-
-Or run in the background:
-```bash
-nohup npm start > /tmp/backend.log 2>&1 &
-```
-
-### 3. Run the React Frontend Dashboard
-
-From the `frontend` directory, install packages and start the Vite dev server (runs on port `3000` to bind publicly on port 3000):
-
-```bash
-cd ../frontend
+cd frontend
 npm install
 npm run dev
 ```
-
-The Vite dev server is pre-configured to host on `0.0.0.0:3000`, making it accessible publicly outside the VM workspace environment.
+*   **Port:** 3000
+*   **URL:** [http://localhost:3000](http://localhost:3000)
 
 ---
 
-## 🎙️ Interactive Voice & Conversational Simulation
+## 🏗 Architecture
 
-The dashboard features a **"Test Call Sam"** widget in the side-panel. This provides an interactive conversational portal that:
-1. Implements Sam's triage logic: determining if the problem is standard or an emergency (e.g., flooding or major leaks).
-2. Collects customer information (Name, Callback Number, and Address).
-3. Offers routine slot selections or routes emergencies to the on-call technician (`Alice Smith` or `Charlie Davis`).
-4. Persists the conversation into the SQLite database as a new `call_log` record and schedules `appointments` dynamically.
+-   **Frontend:** React + Vite + Tailwind CSS. Fully responsive with Dark/Light mode support.
+-   **Backend:** Node.js + Express. Modular MVC structure.
+-   **Real-time:** WebSockets for instant dashboard updates when a call is logged or an appointment is booked.
+-   **Database:** SQLite for lightweight, file-based persistence of logs, settings, and schedules.
+-   **AI Engine:** A stateful "Sam" receptionist service with entity extraction (Name, Phone, Address) and keyword-based triage.
 
-Click **"Test Call Sam"** on the dashboard side-nav to initiate and walk through the flow!
+---
+
+## 🧠 How "Sam" Works (State Machine)
+
+The virtual receptionist follows a deterministic state machine to ensure reliable data capture:
+
+1.  **GREETING**: Sam delivers the configured welcome message and asks for the nature of the call.
+2.  **TRIAGE**: Analyzes the caller's response for emergency keywords (e.g., "flooding", "burst", "gas").
+3.  **COLLECT_CONTACT_INFO**: Prompts the user for their Full Name, Callback Number, and Service Address. Sam uses regex-based extraction to identify these fields mid-sentence.
+4.  **OFFER_SLOTS (Standard)**: If it's a routine call, Sam offers the next two available 2-hour windows from the database.
+5.  **ESCALATE (Emergency)**: If an emergency is detected, Sam immediately "pages" the on-call technician and provides the caller with a callback ETA.
+6.  **CLOSE**: Finalizes the call, saves the full transcript to the database, and creates any necessary calendar bookings.
+
+---
+
+## 🧪 Testing the Simulation
+
+You can test the full conversational flow without a phone line using the **"Test Call Sam"** widget on the dashboard:
+
+-   **Emergency Flow:** Say *"Help, my basement is gushing water!"*
+-   **Booking Flow:** Say *"I'd like to schedule a routine drain cleaning."*
+-   **Interruption:** You can provide all info at once: *"I'm John Doe at 123 Main St, 555-0199, and I have a leak."* Sam will intelligently skip the questions for info already provided.
+
+---
+
+## 📡 API Reference
+
+| Endpoint | Method | Description |
+| :--- | :--- | :--- |
+| `/api/health` | `GET` | System health and DB status. |
+| `/api/settings` | `GET/POST` | Read/Update business name and welcome prompts. |
+| `/api/technicians` | `GET` | List of technicians and their on-call status. |
+| `/api/appointments` | `GET` | List of all booked service windows. |
+| `/api/calls` | `GET` | Retrieve historical call logs and transcripts. |
+| `/api/calls/converse`| `POST` | The "Brain" endpoint for the Sam conversation. |
+
+---
+
+## 🛠 Production Considerations
+
+-   **Voice Integration:** To move from web simulation to real phone lines, integrate with **Twilio Dev-Phone** or **Vapi**. Replace the `converse` logic with a TwiML/Media stream handler.
+-   **Environment Variables:** Use a `.env` file to configure `PORT`, `DB_PATH`, and future API keys for LLM integration (OpenAI/Whisper).
+-   **Persistence:** For multi-instance deployments, migrate the local SQLite file to a managed service like **Turso** or **PostgreSQL**.
+-   **Security:** Implement JWT-based authentication for the dashboard to protect customer data.
