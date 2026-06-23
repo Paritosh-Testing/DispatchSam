@@ -36,7 +36,7 @@ app.get('/api/health', (req, res) => {
 const server = http.createServer(app);
 
 // Initialize WebSocket Server
-const wss = new WebSocket.Server({ server });
+const wss = new WebSocket.Server({ server, path: '/ws' });
 
 // Track connected clients
 const clients = new Set();
